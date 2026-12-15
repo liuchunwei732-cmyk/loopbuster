@@ -6,7 +6,7 @@
 
 * Removed unresolved merge conflict markers from `README.md`, `CHANGELOG.md`, `pyproject.toml`, the storage backends, and `benchmark/scenarios.py`. The project installs again.
 * `pyproject.toml` optional extras are valid. `redis`, `fastapi`, and `uvicorn` stay optional and are lower-bounded. The wheel maps the `src` layout onto the `loopbuster` package.
-* CI no longer ignores pytest failures. The workflow installs the dev extra, runs Ruff, mypy, and pytest, and covers Python 3.9–3.13. The release workflow tests before it builds.
+* CI no longer ignores pytest failures. The workflow installs the dev extra, runs Ruff, mypy, and pytest, and covers Python 3.9–3.13. The 3.9 job runs on `ubuntu-24.04` because `actions/setup-python` publishes no CPython 3.9 build for Ubuntu 26.04 (`ubuntu-latest`). The release workflow tests before it builds.
 * A guard trip (`BudgetCeiling`, `RepeatCallGuard`, `StateStasis`) is now visible on the next `check()` as `should_stop`. `reset()` clears guard counters, the circuit breaker, and adaptive history.
 * Fuzzy repeat no longer treats “same tool, unrelated arguments” as a loop by itself. Similar arguments, including UUID- and timestamp-normalized repeats, still score high.
 * `CompositeStrategy` returns the strongest strategy signal. A second, weaker strategy no longer drags a real hit down to zero.

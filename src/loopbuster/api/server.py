@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -100,7 +100,7 @@ async def get_stats(backend: Any = Depends(_optional_redis)) -> dict[str, Any]:
 async def get_logs(
     backend: Any = Depends(_optional_redis),
     limit: int = Query(50, ge=1, le=500),
-    session_id: str | None = Query(None),
+    session_id: Optional[str] = Query(None),
 ) -> list[dict[str, Any]]:
     if session_id is not None and not session_id.replace("_", "").replace("-", "").replace(".", "").isalnum():
         raise HTTPException(status_code=400, detail="invalid session_id")
@@ -123,7 +123,7 @@ async def get_logs(
     return logs[:limit]
 
 
-async def _redis_logs(backend: Any, *, limit: int, session_id: str | None) -> list[dict[str, Any]]:
+async def _redis_logs(backend: Any, *, limit: int, session_id: Optional[str]) -> list[dict[str, Any]]:
     if session_id is not None:
         sessions = [session_id]
     else:
