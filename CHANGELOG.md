@@ -1,125 +1,52 @@
-<<<<<<< HEAD
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+* Removed unresolved merge conflict markers from `README.md`, `CHANGELOG.md`, `pyproject.toml`, the storage backends, and `benchmark/scenarios.py`. The project installs again.
+* `pyproject.toml` optional extras are valid. `redis`, `fastapi`, and `uvicorn` stay optional and are lower-bounded. The wheel maps the `src` layout onto the `loopbuster` package.
+* CI no longer ignores pytest failures. The workflow installs the dev extra, runs Ruff, mypy, and pytest, and covers Python 3.9–3.13. The 3.9 job runs on `ubuntu-24.04` because `actions/setup-python` publishes no CPython 3.9 build for Ubuntu 26.04 (`ubuntu-latest`). The release workflow tests before it builds.
+* A guard trip (`BudgetCeiling`, `RepeatCallGuard`, `StateStasis`) is now visible on the next `check()` as `should_stop`. `reset()` clears guard counters, the circuit breaker, and adaptive history.
+* Fuzzy repeat no longer treats “same tool, unrelated arguments” as a loop by itself. Similar arguments, including UUID- and timestamp-normalized repeats, still score high.
+* `CompositeStrategy` returns the strongest strategy signal. A second, weaker strategy no longer drags a real hit down to zero.
+* `window_size` is documented as the progress and risk window. `strategy_window` controls the pattern detectors, which previously ignored `window_size`.
+* `AdaptiveActionConfig.diversity_window` and `RiskScorer.window` are applied to their sliding windows. Entropy risk is 1.0 when every recent action is the same tool.
+* Empty `report()` dicts include `risk_score` and `progress_signal`.
+* MCP `get_report` reads the real waste fields. `reset_session` clears history and keeps the configured thresholds. Tool errors no longer include traceback text.
+* The dashboard reads in-process sessions, so `start_dashboard()` works without Redis. It binds to loopback, serves the HTML page, and renders log text without injecting it as HTML. Redis remains optional for histories written by `SyncRedisBackend`.
+* LangGraph, CrewAI, and AutoGen adapters call `LoopBuster.check`. The generic callback honors `similarity_threshold` and does not count one tool call twice.
+* Pricing tables returned by `load_default_pricing()` are deep copies. Negative token counts are rejected.
+* Redis history entries are size-limited JSON. Malformed values are skipped. Session ids are restricted to a safe character set.
+
 ## [0.3.0] - 2026-06-03
 
-### 核心变更
-* **README 完全重写**：全面展示项目的技术深度，包含完整功能矩阵、架构图、多因子相似度引擎详解、代码示例覆盖所有核心特性（AdaptiveActionConfig、AsyncLoopBuster、Circuit Breaker、Stuck Report、MCP Server、Framework Integrations），以及 20 场景 benchmark 数据。
-* **Benchmark 全面升级**：从 10 个场景扩展到 20 个，覆盖 Exact Repeat、Cycle、Fuzzy Repeat、Output Stagnation、Noise Denoising、正常行为和边缘用例，策略级和系统级双验证。
-* **engine.py bugfix**：修复 `similarity_threshold` 参数未传递给 FuzzyRepeatStrategy 和 OutputStagnationStrategy 的问题，确保用户指定的阈值生效。
-* **MCP Server 重写**：从单工具简易实现升级为完整的 JSON-RPC 2.0 MCP 协议实现，支持 tools/list、tools/call、initialize、notifications 方法，新增 get_report、reset_session、configure 三个工具，包含合理的错误处理和异常 traceback。
-* **pyproject.toml 修复**：将 redis、fastapi、uvicorn 从硬依赖移为 optional-dependency，匹配零依赖承诺；修复 Homepage URL（liuchunwei → liuchunwei732-cmyk）；添加 hatchling build-system 配置。
-* **版本更新**：0.2.0 → 0.3.0
+### Deep detection
 
-### 安装方式
-```bash
-# 核心零依赖
-pip install loopbuster
+* **ProgressSignal** scores whether a new output adds information, so a repeated tool pattern with new content is not the same as a repeated pattern that is stuck.
+* **RiskScorer** blends entropy collapse, state revisitation, and progress decay into a 0–1 risk report.
+* **RootCauseAnalyzer** and `Decision.explain()` turn a decision plus action history into a cause and a suggestion.
+* The engine runs progress and risk scoring on `check()`, exposes `risk_score` and `progress_signal`, and includes both in `report()`.
 
-# 可选项
-pip install loopbuster[redis]     # Redis 后端
-pip install loopbuster[dashboard] # Web Dashboard
-pip install loopbuster[all]       # 全部
-pip install loopbuster[dev]       # 开发
-```
+### Detection and packaging
 
-## [0.2.1] - 2026-06-02
-=======
-## [0.3.0] - 2026-06-03
->>>>>>> codex/deep-detection-v0.3.0
-
-### Deep Detection (New)
-
-<<<<<<< HEAD
-### 安装方式
-```bash
-pip install loopbuster[dashboard]
-=======
-* **ProgressSignal**: Information-gain tracker that distinguishes **good cycles** (repetition with progress) from **bad cycles** (repetition without progress). Uses token-level overlap, n-gram novelty, and windowed union comparison to compute a per-action novelty score. The key missing piece that separates a toy loop detector from a semantics-aware one.
-
-* **RiskScorer**: Predictive loop risk scoring that warns *before* a full pattern forms. Blends three leading indicators:
-  - **Entropy collapse**: tool diversity shrinking over time
-  - **State revisitation**: agent circling back to the same (tool, output-fingerprint) states
-  - **Progress decay**: information gain per action trending downward
-  
-  Outputs a composit RiskReport (0.0 safe ~ 1.0 critical) after every action.
-
-* **RootCauseAnalyzer**: When a loop is detected, infers *why* from the action history. Categorizes into 8 root causes (TOOL_STUCK, DATA_STARVED, REASONING_LOOP, OUTPUT_EQUIVALENCE, CYCLE_TRAP, etc.) and generates actionable suggestions.
-
-* **Decision.explain()**: Every Decision now has an `explain(history)` method that returns a LoopExplanation with root cause, detailed analysis, and concrete suggestion.
-
-### Engine Integration
-
-* LoopBuster engine now automatically runs ProgressSignal and RiskScorer on every `check()` call.
-* New properties: `lb.risk_score` and `lb.progress_signal` for inline inspection.
-* `report()` now includes `risk_score` and `progress_signal` sections.
-* `reset()` clears deep detection state.
-
-### Structural Fixes
-
-* **pyproject.toml**: Fixed broken formatting, made redis/fastapi/uvicorn proper optional dependencies instead of hard requirements, added pytest-asyncio for async tests.
-* **Storage de-duplication**: Renamed `backends/base.py:RedisBackend` to `AsyncRedisBackend` to resolve naming conflict with `storage/redis.py:RedisBackend`.
-* **README**: Complete rewrite to match actual codebase capability. Now documents all features truthfully including deep detection, async, MCP, dashboard, adaptive config, and known limitations.
-
-### Benchmark
-
-* Expanded from 10 to 25 scenarios, including good-cycle-vs-bad-cycle test cases and risk scorer validation.
-* New `run_progress_benchmark()` function to quantitatively verify ProgressSignal differentiates progressive from stagnant outputs.
-
-### New Module Exports
-
-```python
-from loopbuster import (
-    ProgressSignal,    # Information-gain tracking
-    ProgressReport,    # Progress signal result
-    RiskScorer,        # Predictive risk scorer
-    RiskReport,        # Risk scoring result
-    RootCauseAnalyzer, # Root cause inference
-    RootCause,         # Root cause enum
-    LoopExplanation,   # Explainable loop analysis
-)
->>>>>>> codex/deep-detection-v0.3.0
-```
+* Similarity scoring masks UUIDs, timestamps, hashes, and volatile keys, and compares dict shape as well as text.
+* `similarity_threshold` is forwarded to the fuzzy and stagnation strategies.
+* Redis, FastAPI, and Uvicorn are optional extras. The core depends only on the standard library.
+* Benchmark scenarios cover repeats, cycles, fuzzy args, stagnation, denoising, and non-loops.
 
 ## [0.2.1] - 2026-06-02
 
-<<<<<<< HEAD
-### 已知限制（诚实披露）
-* **暂无语义检测**：尽管 README 中提及了"语义循环检测"，但 v0.2.1 版本目前仅支持基于字符编辑距离的模式比对。我们暂未引入 Embedding 模型（以保持轻量级零外部依赖目标），该特性将在后续规划中评估实现。
-* **Dashboard 测试缺失**：Dashboard 启动逻辑目前暂未纳入自动化测试体系，建议在生产环境中谨慎使用，或在测试环境中先进行功能验证。
+* Experimental dashboard entry point.
+* Documented that the default scorer is lexical, not an embedding model, and that the dashboard was not covered by tests.
 
 ## [0.2.0] - 2026-06-01
 
-### 新特性
-* 全面重构的 AsyncLoopBuster 支持异步 context manager 和 hung coroutine 检测
-* AdaptiveActionConfig 基于动作多样性动态调整阈值
-* Stuck Report 诊断报告（行动历史、多样性比率、Token 浪费估算）
-* MCP Server 集成，可在 MCP 兼容环境中直接调用
-* Dashboard 实时监控界面（实验性）
-
-### 改进
-* 相似度引擎增强：UUID/时间戳噪音归一化、长短列表策略
-* 测试覆盖提升：新增 async、adaptive、stuck report 测试
-
-### 修复
-* 修复 async 上下文隔离问题
-* 修复循环检测策略中窗口计算的边界情况
+* `AsyncLoopBuster`, adaptive thresholds, stuck reports, and an MCP server.
+* UUID and timestamp normalization in the similarity scorer.
+* Fixes for async context isolation and cycle-window edges.
 
 ## [0.1.0] - 2026-05-15
 
-### 初始版本
-* 核心 LoopBuster 引擎，支持 4 种检测策略
-* Circuit Breaker 预检机制
-* BudgetCeiling、RepeatCallGuard、StateStasis 硬性守卫
-* 零外部依赖
-* LangGraph、CrewAI、AutoGen 集成教程
-=======
-### Core Changes
-* **Dashboard integration**: New `start_dashboard()` interface for real-time monitoring (experimental).
-* **Engineering improvements**: Optimized engine.py stability and context management.
-* **Honest disclosure**: Acknowledged lack of semantic detection and dashboard test coverage.
-
-## [0.2.0] - 2026-05-???
-
-* Initial public release with 4 detection strategies, circuit breaker, 3 guards, and LangChain integration.
->>>>>>> codex/deep-detection-v0.3.0
+* Initial engine with four detection strategies, a circuit breaker, and three guards.
+* No required third-party dependencies.

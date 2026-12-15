@@ -51,10 +51,10 @@ src/loopbuster/
 ├── async_engine.py      # AsyncLoopBuster — extends LoopBuster with coroutine timeout detection
 ├── mcp_server.py        # stdio-based MCP server — exposes detection as MCP tools
 │
-├── api/server.py        # FastAPI dashboard backend (optional: loopbuster[dashboard])
-├── backends/base.py     # Abstract storage backend
-├── storage/redis.py     # Redis storage implementation (optional: loopbuster[redis])
-├── integrations/        # Framework integrations: LangGraph, AutoGen, CrewAI, LlamaIndex
+├── api/server.py        # FastAPI dashboard (optional: loopbuster[dashboard])
+├── registry.py          # In-process snapshots read by the dashboard
+├── backends/base.py     # MemoryBackend, async RedisBackend, SyncRedisBackend
+├── integrations/        # LangGraph, AutoGen, CrewAI, LangChain, LlamaIndex
 │   ├── langgraph.py
 │   ├── autogen.py
 │   ├── crewai.py
@@ -74,7 +74,7 @@ engine.py
 async_engine.py → engine.py
 mcp_server.py  → engine.py
 decorator.py   → engine.py
-api/server.py  → storage/redis.py
+api/server.py  → registry.py and optional RedisBackend
 ```
 
 ---

@@ -187,7 +187,7 @@ def _dict_structure_sim(d1: dict, d2: dict) -> float:
     keys1, keys2 = set(d1.keys()), set(d2.keys())
     key_sim = len(keys1 & keys2) / len(keys1 | keys2)
 
-    matched = 0
+    matched = 0.0
     checked = 0
     for k in keys1 & keys2:
         v1, v2 = d1[k], d2[k]
@@ -208,6 +208,15 @@ def _dict_structure_sim(d1: dict, d2: dict) -> float:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
+
+def normalize_value(
+    value: Any,
+    max_string_len: int = 2000,
+    _depth: int = 0,
+) -> Any:
+    """Public alias of the value normalizer used by similarity scoring."""
+    return _normalize_value(value, max_string_len, _depth)
 
 
 def args_similarity(

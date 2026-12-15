@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 
-import pytest
 
 from loopbuster.similarity import (
     _denoise_string,
@@ -13,8 +11,6 @@ from loopbuster.similarity import (
     _is_volatile_key,
     _normalize_value,
     args_similarity,
-    edit_similarity,
-    token_jaccard,
 )
 from loopbuster.strategies import FuzzyRepeatStrategy, OutputStagnationStrategy
 from loopbuster.types import ActionRecord

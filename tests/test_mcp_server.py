@@ -11,7 +11,6 @@ Tests cover:
 from __future__ import annotations
 
 import json
-import pytest
 
 from loopbuster.mcp_server import _handle_request
 
@@ -52,7 +51,6 @@ class TestProtocol:
 
     def test_malformed_json(self):
         """Simulate a JSON parse error at the main loop level."""
-        from loopbuster.mcp_server import main
         # main() reads from stdin; we can't easily test it here,
         # but _handle_request handles JSON DecodeError gracefully.
         import json
@@ -104,6 +102,7 @@ class TestCheckCycle:
 
     def test_repeated_call_detects_loop(self):
         """After enough repetitions the engine should warn then stop."""
+        _send("tools/call", {"name": "reset_session", "arguments": {}})
         results = []
         for i in range(6):
             resp = _send("tools/call", {

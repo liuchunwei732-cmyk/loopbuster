@@ -10,7 +10,6 @@ from loopbuster import (
     BreakerAction,
     BudgetCeiling,
     CircuitBreaker,
-    Decision,
     LoopBuster,
     TripError,
     buster,
@@ -21,7 +20,7 @@ from loopbuster.strategies import (
     FuzzyRepeatStrategy,
     OutputStagnationStrategy,
 )
-from loopbuster.types import ActionRecord, TokenUsage, ToolCall
+from loopbuster.types import ActionRecord, TokenUsage
 
 
 # ======================================================================

@@ -36,6 +36,7 @@ class LoopBusterCallback(BaseCallbackHandler):
 
     def __init__(self, loopbuster: LoopBuster) -> None:
         self.lb = loopbuster
+        self._saw_call = False
 
     def start_trace(self, trace_id: str | None = None) -> None:
         pass
@@ -59,8 +60,10 @@ class LoopBusterCallback(BaseCallbackHandler):
         if event_type == CBEventType.FUNCTION_CALL and payload:
             tool_name = payload.get("name") or payload.get("tool_name") or ""
             tool_args = payload.get("arguments") or payload.get("tool_args") or {}
-            decision = self.lb.check(tool=str(tool_name), args=tool_args)
+            self._saw_call = True
+            decision = self.lb.check(tool=str(tool_name or "tool"), args=tool_args)
             if decision.should_stop:
+                self._saw_call = False
                 raise ToolLoopError(
                     f"LoopBuster stopped tool '{tool_name}': {decision.reason}"
                 )
@@ -73,7 +76,14 @@ class LoopBusterCallback(BaseCallbackHandler):
         event_id: str = "",
         **kwargs: Any,
     ) -> None:
-        pass
+        if event_type != CBEventType.FUNCTION_CALL or not self._saw_call:
+            return
+        self._saw_call = False
+        output = None
+        if payload:
+            output = payload.get("output") or payload.get("function_call_response")
+        if isinstance(output, str):
+            self.lb.record_output(output)
 
 
 class ToolLoopError(RuntimeError):

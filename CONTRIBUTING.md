@@ -14,10 +14,11 @@ pip install -e ".[dev]"
 pytest tests/
 ```
 
-## Linting
+## Linting and types
 
 ```bash
-ruff check src/
+ruff check src/ tests/
+mypy
 ```
 
 ## Submitting Changes

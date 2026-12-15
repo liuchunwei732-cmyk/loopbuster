@@ -36,7 +36,9 @@ class LoopBusterCallback(BaseCallbackHandler):
     """
 
     def __init__(self, loopbuster: LoopBuster) -> None:
+        super().__init__()
         self.lb = loopbuster
+        self._pending = False
 
     def on_tool_start(
         self,
@@ -52,8 +54,10 @@ class LoopBusterCallback(BaseCallbackHandler):
             tool_name = kwargs["name"]
 
         args = kwargs.get("tool_input") or input_str or {}
-        decision = self.lb.check(tool=tool_name, args=args)
+        self._pending = True
+        decision = self.lb.check(tool=tool_name or "tool", args=args)
         if decision.should_stop:
+            self._pending = False
             raise ToolLoopError(
                 f"LoopBuster stopped tool '{tool_name}': {decision.reason}"
             )
@@ -63,15 +67,16 @@ class LoopBusterCallback(BaseCallbackHandler):
         output: str,
         **kwargs: Any,
     ) -> None:
-        """Called after a tool returns.
-
-        Feeds the output back for stagnation detection.
-        """
-        # LoopBuster already recorded the action in on_tool_start;
-        # we can enrich the last record with output if desired.
-        # For simplicity, we rely on the user passing output via check()
-        # in the next iteration or call record_call directly.
-        pass
+        """Attach the tool result to the action recorded in ``on_tool_start``."""
+        if not getattr(self, "_pending", False):
+            return
+        self._pending = False
+        if isinstance(output, str):
+            decision = self.lb.record_output(output)
+            if decision.should_stop:
+                raise ToolLoopError(
+                    f"LoopBuster stopped after tool output: {decision.reason}"
+                )
 
 
 class ToolLoopError(RuntimeError):

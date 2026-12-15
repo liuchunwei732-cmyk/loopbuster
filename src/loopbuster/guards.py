@@ -35,6 +35,10 @@ class Guard(ABC):
     def observe_state(self, state: Any) -> TripReason | None:
         return None
 
+    def reset(self) -> None:
+        """Clear observed counters. Configuration is left intact."""
+        return None
+
 
 # ---------------------------------------------------------------------------
 # Guard 1: BudgetCeiling
@@ -55,7 +59,12 @@ class BudgetCeiling(Guard):
         self.pricing = pricing or load_default_pricing()
         self.spent_usd: float = 0.0
 
+    def reset(self) -> None:
+        self.spent_usd = 0.0
+
     def observe_tokens(self, event: TokenUsage) -> TripReason | None:
+        if event.input_tokens < 0 or event.output_tokens < 0:
+            raise ValueError("token counts must be non-negative")
         cost = estimate_cost(event.model, event.input_tokens, event.output_tokens, self.pricing)
         self.spent_usd += cost
         if self.spent_usd >= self.limit_usd:
@@ -94,6 +103,9 @@ class RepeatCallGuard(Guard):
         self.max_repeats = max_repeats
         self.window = window
         self.recent: deque[tuple[str, str]] = deque(maxlen=window)
+
+    def reset(self) -> None:
+        self.recent.clear()
 
     def observe_call(self, event: ToolCall) -> TripReason | None:
         fingerprint = (event.name, _stable_hash(event.args))
@@ -134,6 +146,11 @@ class StateStasis(Guard):
         self.max_steps = max_steps
         self.state_projector = state_projector
         self.last_hash: str | None = None
+        self.same_count = 0
+        self._heuristic_checked = False
+
+    def reset(self) -> None:
+        self.last_hash = None
         self.same_count = 0
         self._heuristic_checked = False
 

@@ -1,23 +1,15 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [project]
 name = "loopbuster"
 version = "0.3.0"
-<<<<<<< HEAD
-description = "Break the infinite loops of your AI Agents. Pattern detection, budget ceilings, state stasis guards, and circuit breakers in one library."
+description = "Break the infinite loops of your AI agents. Pattern detection, budget ceilings, state-stasis guards, and circuit breakers in one library."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
 requires-python = ">=3.9"
 authors = [{ name = "Jake Liu" }]
-=======
-description = "Break the infinite loops of your AI Agents. Stop burning tokens on dead-ends."
-readme = "README.md"
-license = {text = "MIT"}
-requires-python = ">=3.9"
-authors = [{name = "Jake Liu"}]
->>>>>>> codex/deep-detection-v0.3.0
 keywords = [
     "agent", "loop", "detection", "guardrail", "safety",
     "llm", "ai-agent", "circuit-breaker", "infinite-loop",
@@ -26,44 +18,77 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
-    "Topic :: Software Development :: Libraries",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries",
+    "Typing :: Typed",
 ]
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0", "pytest-asyncio>=0.21", "ruff>=0.6", "build>=1.0"]
-<<<<<<< HEAD
-redis = ["redis"]
-dashboard = ["fastapi", "uvicorn"]
-all = ["redis", "fastapi", "uvicorn"]
-=======
-all = ["openai", "anthropic"]
-dashboard = ["fastapi", "uvicorn"]
-redis = ["redis"]
->>>>>>> codex/deep-detection-v0.3.0
+dev = [
+    "pytest>=7.0",
+    "pytest-asyncio>=0.21",
+    "ruff>=0.6",
+    "mypy>=1.8",
+    "build>=1.0",
+    "fastapi>=0.110",
+    "httpx>=0.27",
+    "uvicorn>=0.27",
+]
+redis = ["redis>=5.0"]
+dashboard = ["fastapi>=0.110", "uvicorn>=0.27"]
+all = ["redis>=5.0", "fastapi>=0.110", "uvicorn>=0.27"]
 
 [project.urls]
 Homepage = "https://github.com/liuchunwei732-cmyk/loopbuster"
 Issues = "https://github.com/liuchunwei732-cmyk/loopbuster/issues"
+Changelog = "https://github.com/liuchunwei732-cmyk/loopbuster/blob/main/CHANGELOG.md"
+
+[project.scripts]
+loopbuster-mcp = "loopbuster.mcp_server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/loopbuster"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
+
+[tool.hatch.build.targets.wheel.force-include]
+"dashboard/index.html" = "loopbuster/dashboard/index.html"
+
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "/archive",
+    "/.github",
+]
 
 [tool.ruff]
 line-length = 100
 target-version = "py39"
 
 [tool.pytest.ini_options]
-<<<<<<< HEAD
 testpaths = ["tests"]
 asyncio_mode = "auto"
-=======
-asyncio_mode = "auto"
-testpaths = ["tests"]
->>>>>>> codex/deep-detection-v0.3.0
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff.lint]
+# Historical Ruff default. Newer Ruff releases enable many more rules by
+# default; pinning the set keeps CI stable on 3.9+.
+select = ["E4", "E7", "E9", "F"]
+
+[tool.mypy]
+python_version = "3.10"
+mypy_path = "src"
+packages = ["loopbuster"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true

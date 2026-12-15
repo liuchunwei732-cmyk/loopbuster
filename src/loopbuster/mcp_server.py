@@ -22,11 +22,13 @@ Protocol:
 from __future__ import annotations
 
 import json
+import logging
 import sys
-import traceback
 from typing import Any
 
-from loopbuster import LoopBuster
+from loopbuster import LoopBuster, __version__
+
+logger = logging.getLogger("loopbuster.mcp")
 
 # ── Global session state ─────────────────────────────────────────────
 
@@ -120,8 +122,14 @@ def _handle_check_cycle(arguments: dict[str, Any]) -> dict[str, Any]:
     args = arguments.get("args")
     output = arguments.get("output")
 
-    if not tool_name:
+    if not isinstance(tool_name, str) or not tool_name:
         return {"error": "tool_name is required"}
+    if args is not None and not isinstance(args, (dict, str)):
+        return {"error": "args must be an object, a string, or omitted"}
+    if output is not None and not isinstance(output, str):
+        return {"error": "output must be a string"}
+    if len(tool_name) > 200 or (isinstance(output, str) and len(output) > 100_000):
+        return {"error": "tool_name or output is too large"}
 
     decision = buster.check(tool=tool_name, args=args, output=output)
 
@@ -146,15 +154,18 @@ def _handle_get_report(arguments: dict[str, Any]) -> dict[str, Any]:
         "diversity_ratio": report.get("diversity_ratio", 1.0),
         "redundant_actions": report.get("redundant_actions", 0),
         "top_repeated_patterns": report.get("top_repeated_patterns", []),
-        "token_waste_estimate": report.get("token_waste_estimate", "$0.00"),
+        "token_waste_estimate": f"${report.get('estimated_cost_waste_usd', 0.0):.4f}",
+        "estimated_token_waste": report.get("estimated_token_waste", 0),
+        "estimated_cost_waste_usd": report.get("estimated_cost_waste_usd", 0.0),
         "recommendations": report.get("recommendations", []),
         "tripped": report.get("tripped"),
+        "risk_summary": (report.get("risk_score") or {}).get("summary"),
     }
 
 
 def _handle_reset_session(arguments: dict[str, Any]) -> dict[str, Any]:
-    global _buster
-    _buster = LoopBuster(similarity_threshold=0.85)
+    buster = _ensure_buster()
+    buster.reset()
     return {"status": "ok", "message": "Session reset. All detection history cleared."}
 
 
@@ -195,9 +206,21 @@ def _handle_request(request: dict[str, Any]) -> dict[str, Any]:
         }
 
     elif method == "tools/call":
-        params = request.get("params", {})
+        params = request.get("params") or {}
+        if not isinstance(params, dict):
+            return {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "error": {"code": -32602, "message": "Invalid params"},
+            }
         name = params.get("name", "")
-        arguments = params.get("arguments", {})
+        arguments = params.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            return {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "error": {"code": -32602, "message": "Tool arguments must be an object"},
+            }
 
         handler = _HANDLERS.get(name)
         if handler is None:
@@ -228,14 +251,11 @@ def _handle_request(request: dict[str, Any]) -> dict[str, Any]:
                 },
             }
         except Exception as e:
+            logger.exception("MCP tool %s failed", name)
             return {
                 "jsonrpc": "2.0",
                 "id": request_id,
-                "error": {
-                    "code": -32000,
-                    "message": str(e),
-                    "data": traceback.format_exc(),
-                },
+                "error": {"code": -32000, "message": str(e)},
             }
 
     elif method == "initialize":
@@ -246,7 +266,7 @@ def _handle_request(request: dict[str, Any]) -> dict[str, Any]:
                 "protocolVersion": "2025-03-26",
                 "serverInfo": {
                     "name": "loopbuster",
-                    "version": "0.3.0",
+                    "version": __version__,
                 },
                 "capabilities": {
                     "tools": {},
