@@ -1,91 +1,148 @@
-from fastapi import FastAPI, Depends, Query, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from typing import Optional
+"""Dashboard API.
+
+Reads the in-process session registry, so ``LoopBuster.start_dashboard()``
+shows the sessions in this process without Redis. When ``REDIS_URL`` is set,
+histories written through ``SyncRedisBackend`` / ``RedisBackend`` are merged in.
+
+The server binds to loopback unless the caller passes another host. There is
+no authentication; do not expose it on an open network.
+"""
+
+from __future__ import annotations
+
+import logging
 import os
-import json
-from loopbuster.backends import RedisBackend
+from pathlib import Path
+from typing import Any
 
-app = FastAPI(title="LoopBuster Dashboard API", version="0.1.0")
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
+from loopbuster.registry import snapshot
+
+logger = logging.getLogger("loopbuster.api")
+
+app = FastAPI(title="LoopBuster Dashboard API", version="0.3.0")
+
+_default_origins = "http://127.0.0.1:8080,http://localhost:8080,http://127.0.0.1:8000,http://localhost:8000"
+_origins = [
+    item.strip()
+    for item in os.environ.get("LOOPBUSTER_CORS_ORIGINS", _default_origins).split(",")
+    if item.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=_origins,
+    allow_credentials=False,
+    allow_methods=["GET"],
     allow_headers=["*"],
 )
 
-# 依赖注入，复用 RedisBackend
-def get_redis_backend():
-    redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+def _dashboard_file() -> Path:
+    packaged = Path(__file__).resolve().parent.parent / "dashboard" / "index.html"
+    if packaged.is_file():
+        return packaged
+    return Path(__file__).resolve().parents[3] / "dashboard" / "index.html"
+
+
+_DASHBOARD = _dashboard_file()
+
+
+def _redis_backend() -> Any:
+    url = os.environ.get("REDIS_URL")
+    if not url:
+        return None
     try:
-        return RedisBackend(redis_url=redis_url)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Redis connection failed: {e}")
+        from loopbuster.backends import RedisBackend
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="REDIS_URL is set but redis is not installed",
+        ) from exc
+    try:
+        return RedisBackend(redis_url=url)
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+async def _optional_redis(backend: Any = Depends(_redis_backend)) -> Any:
+    return backend
+
+
+@app.get("/")
+async def dashboard_page() -> FileResponse:
+    if not _DASHBOARD.is_file():
+        raise HTTPException(status_code=404, detail="dashboard assets are not installed")
+    return FileResponse(_DASHBOARD)
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
 
 @app.get("/api/stats")
-async def get_stats(backend: RedisBackend = Depends(get_redis_backend)):
-    client = backend.client
-    try:
-        # 获取所有的 state key
-        state_keys = client.keys("loopbuster:state:*")
-        actions_keys = client.keys("loopbuster:actions:*")
+async def get_stats(backend: Any = Depends(_optional_redis)) -> dict[str, Any]:
+    data = snapshot()
+    data["redis_sessions"] = 0
+    if backend is not None:
+        try:
+            data["redis_sessions"] = len(await backend.list_sessions())
+        except Exception:
+            logger.warning("redis stats read failed", exc_info=True)
+        finally:
+            await backend.aclose()
+    return data
 
-        total_sessions = len(state_keys)
-        total_actions = 0
-        loop_blocks = 0
-
-        # 统计 actions
-        for key in actions_keys:
-            total_actions += client.llen(key)
-            # 解析拦截信息, 简单统计一下 blocked 或 error 等标记
-            actions = client.lrange(key, 0, -1)
-            for action_str in actions:
-                try:
-                    action = json.loads(action_str)
-                    # 假设这里基于某种标识符判断是否被拦截，例如 status='blocked' 或存在 'loop_detected' 
-                    if action.get("status") == "blocked" or action.get("loop_detected") or action.get("action") == "block":
-                        loop_blocks += 1
-                except json.JSONDecodeError:
-                    continue
-
-        return {
-            "total_sessions": total_sessions,
-            "total_actions": total_actions,
-            "loop_blocks": loop_blocks
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/logs")
 async def get_logs(
-    backend: RedisBackend = Depends(get_redis_backend),
-    limit: int = Query(50, description="Maximum number of logs to return"),
-    session_id: Optional[str] = Query(None, description="Filter by session ID")
-):
-    client = backend.client
-    try:
-        logs = []
-        if session_id:
-            keys = [f"loopbuster:actions:{session_id}"]
-        else:
-            keys = client.keys("loopbuster:actions:*")
-        
-        for key in keys:
-            sess_id = key.decode("utf-8").split(":")[-1] if isinstance(key, bytes) else key.split(":")[-1]
-            # 获取最新的记录
-            actions_raw = client.lrange(key, -limit, -1)
-            for raw in actions_raw:
-                try:
-                    action = json.loads(raw)
-                    action["session_id"] = sess_id
-                    logs.append(action)
-                except json.JSONDecodeError:
-                    continue
-        
-        # 简单排序，如果日志里有 timestamp 就按时间排，否则按返回顺序
-        logs.sort(key=lambda x: x.get("timestamp", 0), reverse=True)
-        return logs[:limit]
+    backend: Any = Depends(_optional_redis),
+    limit: int = Query(50, ge=1, le=500),
+    session_id: str | None = Query(None),
+) -> list[dict[str, Any]]:
+    if session_id is not None and not session_id.replace("_", "").replace("-", "").replace(".", "").isalnum():
+        raise HTTPException(status_code=400, detail="invalid session_id")
 
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    logs = snapshot()["logs"]
+    if session_id is not None:
+        logs = [item for item in logs if item.get("session_id") == session_id]
+
+    if backend is not None:
+        try:
+            logs.extend(await _redis_logs(backend, limit=limit, session_id=session_id))
+        except HTTPException:
+            raise
+        except Exception:
+            logger.warning("redis log read failed", exc_info=True)
+        finally:
+            await backend.aclose()
+
+    logs.sort(key=lambda item: item.get("timestamp") or "", reverse=True)
+    return logs[:limit]
+
+
+async def _redis_logs(backend: Any, *, limit: int, session_id: str | None) -> list[dict[str, Any]]:
+    if session_id is not None:
+        sessions = [session_id]
+    else:
+        sessions = await backend.list_sessions()
+    logs: list[dict[str, Any]] = []
+    for sid in sessions[:50]:
+        try:
+            history = await backend.get_history(sid)
+        except Exception:
+            logger.warning("skipping redis session %s", sid, exc_info=True)
+            continue
+        for entry in history[-limit:]:
+            if not isinstance(entry, dict):
+                continue
+            item = dict(entry)
+            item.setdefault("session_id", sid)
+            item.setdefault("agent", sid[:8])
+            item.setdefault("status", "pass")
+            item.setdefault("reason", item.get("reason") or "")
+            item.setdefault("prompt", item.get("tool") or "")
+            logs.append(item)
+    return logs

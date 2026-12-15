@@ -95,6 +95,12 @@ __all__ = [
     "Decision",
     "TripError",
     "TripReason",
+    # Similarity backends
+    "BACKENDS",
+    "DefaultSimilarityBackend",
+    "EmbeddingSimilarityBackend",
+    "SimilarityBackend",
+    "get_backend",
     # Integrations
     "integrations",
 ]

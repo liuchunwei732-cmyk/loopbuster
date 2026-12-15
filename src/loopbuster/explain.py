@@ -27,13 +27,10 @@ Usage:
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import Any
 
-from loopbuster.progress import token_overlap
-from loopbuster.types import Action, ActionRecord, Decision
+from loopbuster.types import ActionRecord, Decision
 
 
 class RootCause(Enum):
@@ -116,12 +113,12 @@ class RootCauseAnalyzer:
                         f"arguments {count} times."
                     ),
                     detail=(
-                        f"The most likely cause is that the agent's prompt does not "
-                        f"specify when to stop searching, or the tool itself returns "
-                        f"data that doesn't change the agent's internal state."
+                        "The most likely cause is that the agent's prompt does not "
+                        "specify when to stop searching, or the tool itself returns "
+                        "data that doesn't change the agent's internal state."
                     ),
                     suggestion=(
-                        f"Consider adding a termination condition to the agent's prompt, "
+                        "Consider adding a termination condition to the agent's prompt, "
                         f"or modifying '{last_record.tool}' to return a richer result."
                     ),
                     confidence=0.9,
@@ -145,8 +142,8 @@ class RootCauseAnalyzer:
                         "criterion for when it has enough information."
                     ),
                     suggestion=(
-                        f"Try giving the agent a checklist: 'After you have X, stop "
-                        f"searching and move to the next step.'"
+                        "Try giving the agent a checklist: 'After you have X, stop "
+                        "searching and move to the next step.'"
                     ),
                     confidence=0.8,
                 )
@@ -207,7 +204,7 @@ class RootCauseAnalyzer:
                     root_cause=RootCause.DATA_STARVED,
                     label="Data-Starved Agent",
                     summary=(
-                        f"Agent keeps requesting data but making no progress."
+                        "Agent keeps requesting data but making no progress."
                     ),
                     detail=(
                         "The output is text-heavy but doesn't contain actionable data. "
@@ -221,6 +218,48 @@ class RootCauseAnalyzer:
                     confidence=0.75,
                 )
             return self._fallback(decision)
+
+        if strategy == "BudgetCeiling" or "BudgetCeiling" in decision.reason:
+            return self._make_explanation(
+                root_cause=RootCause.BUDGET_HIT,
+                label="Budget Ceiling",
+                summary=decision.reason or "Budget ceiling reached.",
+                detail=(
+                    "Estimated LLM spend crossed the configured dollar cap. "
+                    "Further tool calls will not change the trip."
+                ),
+                suggestion=(
+                    "Stop the agent, raise budget_usd if the task is legitimately "
+                    "unfinished, or switch to a cheaper model."
+                ),
+                confidence=0.95,
+            )
+
+        if strategy == "StateStasis" or "state unchanged" in decision.reason.lower():
+            return self._make_explanation(
+                root_cause=RootCause.STATE_STASIS,
+                label="State Stasis",
+                summary=decision.reason or "Agent state stopped changing.",
+                detail=(
+                    "The projected agent state hashed to the same value for too "
+                    "many consecutive observations."
+                ),
+                suggestion=(
+                    "Change strategy, or pass state_projector= to ignore volatile "
+                    "fields such as timestamps if the trip is a false alarm."
+                ),
+                confidence=0.9,
+            )
+
+        if strategy == "RepeatCallGuard":
+            return self._make_explanation(
+                root_cause=RootCause.EXACT_REPEAT,
+                label="Exact Tool Repeat",
+                summary=decision.reason or "Identical tool call repeated.",
+                detail="RepeatCallGuard tripped on an exact (tool, args) fingerprint.",
+                suggestion="Stop retrying this call, or change the arguments.",
+                confidence=0.9,
+            )
 
         # 5. Hung coroutine (async)
         if strategy == "hung_coroutine":

@@ -70,11 +70,12 @@ def evaluate_trajectory(trajectory: dict, lb: LoopBuster) -> dict:
         if decision.should_warn and not detected_warn:
             detected_warn = True
             step_warn_at = idx + 1
+            if final_decision is None:
+                final_decision = decision
         if decision.is_loop and not detected_stop:
             detected_stop = True
             step_stop_at = idx + 1
-            if final_decision is None:
-                final_decision = decision
+            final_decision = decision
 
     # detected = WARN 或 STOP。
     # 短轨迹（<5步）可能来不及触发 STOP，WARN 就算检测到。
@@ -247,6 +248,10 @@ def save_results(original_results: list[dict], overall: dict, by_type: dict,
     lines = []
     lines.append("# LoopBuster Benchmark Results\n")
     lines.append(f"*Generated: synthetic benchmark ({overall['total']} scenarios)*\n")
+    lines.append(
+        "These figures are the generated traces under `benchmark/scenarios/`. "
+        "The 20-scenario regression suite is `python -m benchmark.scenarios`.\n"
+    )
     lines.append("## Overall\n")
     lines.append("| Metric | Value |")
     lines.append("|---|---|")

@@ -6,11 +6,9 @@ import pytest
 
 from loopbuster import (
     Action,
-    ActionConfig,
     Decision,
     LoopBuster,
     LoopExplanation,
-    ProgressReport,
     ProgressSignal,
     RiskReport,
     RiskScorer,
@@ -102,7 +100,8 @@ class TestProgressSignal:
 
     def test_token_overlap_partial(self):
         from loopbuster.progress import token_overlap
-        assert token_overlap("a b c", "a d e") == 0.5  # 2/4 new
+        # 2 of the 3 tokens in the second string are new.
+        assert token_overlap("a b c", "a d e") == pytest.approx(2 / 3)
 
     def test_ngram_novelty(self):
         from loopbuster.progress import ngram_novelty

@@ -308,7 +308,11 @@
   </div>
 
   <script>
-    const API_BASE = 'http://127.0.0.1:8000/api';
+    const API_BASE = '/api';
+
+    function text(value) {
+      return value == null ? '' : String(value);
+    }
 
     // Format date string
     function formatDate(dateStr) {
@@ -359,38 +363,57 @@
         }
 
         logs.forEach(log => {
-          // Normalize status
-          const isIntercepted = log.status === 'blocked' || log.status === 'intercepted' || log.action === 'intercept';
+          const isIntercepted = log.status === 'blocked' || log.status === 'intercepted' || log.action === 'STOP' || log.action === 'ESCALATE';
           const badgeClass = isIntercepted ? 'badge-intercept' : 'badge-pass';
           const badgeText = isIntercepted ? 'INTERCEPT' : 'PASS';
-          
+
           const time = formatDate(log.timestamp || log.time || '');
-          const agent = log.agent || log.agent_id || 'Unknown';
-          const reason = log.reason || log.message || log.details || 'No reason provided';
-          const prompt = log.prompt || log.input || 'N/A';
+          const agent = text(log.agent || log.agent_id || 'Unknown');
+          const reason = text(log.reason || log.message || log.details || 'No reason provided');
+          const prompt = text(log.prompt || log.input || 'N/A');
           const context = log.context ? JSON.stringify(log.context, null, 2) : 'N/A';
 
           const logItem = document.createElement('div');
           logItem.className = 'log-item';
-          logItem.innerHTML = `
-            <div class="log-summary">
-              <div class="log-time">${time}</div>
-              <div class="log-badge ${badgeClass}">${badgeText}</div>
-              <div class="log-agent">${agent}</div>
-              <div class="log-reason">${reason}</div>
-              <div class="log-toggle-icon">▼</div>
-            </div>
-            <div class="log-details">
-              <div class="detail-group">
-                <div class="detail-label">Prompt / Input</div>
-                <div class="detail-content">${prompt}</div>
-              </div>
-              <div class="detail-group">
-                <div class="detail-label">Context / State</div>
-                <div class="detail-content">${context}</div>
-              </div>
-            </div>
-          `;
+
+          const summary = document.createElement('div');
+          summary.className = 'log-summary';
+          const timeEl = document.createElement('div');
+          timeEl.className = 'log-time';
+          timeEl.textContent = time;
+          const badge = document.createElement('div');
+          badge.className = 'log-badge ' + badgeClass;
+          badge.textContent = badgeText;
+          const agentEl = document.createElement('div');
+          agentEl.className = 'log-agent';
+          agentEl.textContent = agent;
+          const reasonEl = document.createElement('div');
+          reasonEl.className = 'log-reason';
+          reasonEl.textContent = reason;
+          const icon = document.createElement('div');
+          icon.className = 'log-toggle-icon';
+          icon.textContent = '▼';
+          summary.append(timeEl, badge, agentEl, reasonEl, icon);
+
+          const details = document.createElement('div');
+          details.className = 'log-details';
+          function detail(label, value) {
+            const group = document.createElement('div');
+            group.className = 'detail-group';
+            const labelEl = document.createElement('div');
+            labelEl.className = 'detail-label';
+            labelEl.textContent = label;
+            const contentEl = document.createElement('div');
+            contentEl.className = 'detail-content';
+            contentEl.textContent = value;
+            group.append(labelEl, contentEl);
+            return group;
+          }
+          details.append(
+            detail('Prompt / Input', prompt),
+            detail('Context / State', context)
+          );
+          logItem.append(summary, details);
 
           // Toggle expand
           logItem.querySelector('.log-summary').addEventListener('click', () => {

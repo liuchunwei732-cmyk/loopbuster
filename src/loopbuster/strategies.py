@@ -11,6 +11,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections import deque
 from dataclasses import dataclass, field
+from typing import Any, Callable
 
 from loopbuster.similarity import args_similarity
 from loopbuster.types import ActionRecord
@@ -105,6 +106,7 @@ class FuzzyRepeatStrategy(DetectionStrategy):
     similarity_threshold: float = 0.85
     # Weight of tool-frequency signal vs args-similarity in the final blend
     tool_frequency_weight: float = 0.6
+    similarity_fn: Callable[[Any, Any], float] | None = None
     _history: deque[ActionRecord] = field(default_factory=deque, init=False, repr=False)
 
     def check(self, record: ActionRecord) -> tuple[float, str]:
@@ -127,7 +129,7 @@ class FuzzyRepeatStrategy(DetectionStrategy):
             if record.tool != prev.tool:
                 continue
             total_same_tool += 1
-            sim = args_similarity(record.args, prev.args)
+            sim = self._similarity(record.args, prev.args)
             max_sim = max(max_sim, sim)
             if sim >= self.similarity_threshold:
                 high_sim_count += 1
@@ -135,19 +137,22 @@ class FuzzyRepeatStrategy(DetectionStrategy):
         # Args-similarity confidence: fraction of same-tool prev calls above threshold
         args_conf = high_sim_count / max(total_same_tool, 1)
 
-        # --- Blend ---
-        # High tool frequency + low args sim = stuck on a tool (moderate confidence)
-        # Low tool frequency + high args sim = unlikely to be a loop (low confidence)
-        # Both high = definite fuzzy repeat (high confidence)
+        # Tool frequency reinforces a loop only when the arguments are actually
+        # similar. Calling one tool with unrelated arguments (search, read_file)
+        # is normal agent work and must not cross the engine's hit threshold.
         w = self.tool_frequency_weight
         confidence = w * tool_freq_conf + (1 - w) * args_conf
-        confidence = max(0.0, min(1.0, confidence))
-
-        # 保底：如果同一种工具占据 window 过半，至少给 0.35 的置信度
-        # （引擎的阈值是 > 0.3，所以保底必须大于 0.3 才能触发 consecutive_hits）
-        if same_tool_count > self.window_size // 2:
+        if args_conf == 0 and max_sim < 0.5:
+            # Unrelated arguments. Tool frequency alone must stay under the
+            # engine's hit threshold.
+            confidence = min(confidence, 0.2)
+        elif (
+            same_tool_count > self.window_size // 2
+            and max_sim >= self.similarity_threshold
+        ):
             confidence = max(confidence, 0.35)
-        elif confidence < 0.1:
+        confidence = max(0.0, min(1.0, confidence))
+        if confidence < 0.1:
             return 0.0, ""
 
         # Build detail string
@@ -157,9 +162,17 @@ class FuzzyRepeatStrategy(DetectionStrategy):
         if args_conf > 0.3:
             parts.append(f"args sim {max_sim:.2f}")
 
-        return confidence, (
-            f"Fuzzy repeat: '{record.tool}' " + ", ".join(parts)
-        )
+        detail = ", ".join(parts)
+        message = f"Fuzzy repeat: '{record.tool}'"
+        if detail:
+            message = f"{message} {detail}"
+        return confidence, message
+
+    def _similarity(self, left: Any, right: Any) -> float:
+        if self.similarity_fn is not None:
+            score = float(self.similarity_fn(left, right))
+            return max(0.0, min(1.0, score))
+        return args_similarity(left, right)
 
     def reset(self) -> None:
         self._history.clear()
@@ -243,6 +256,7 @@ class OutputStagnationStrategy(DetectionStrategy):
 
     window_size: int = 4
     similarity_threshold: float = 0.90
+    similarity_fn: Callable[[Any, Any], float] | None = None
     _outputs: deque[tuple[str, str]] = field(default_factory=deque, init=False, repr=False)
 
     def check(self, record: ActionRecord) -> tuple[float, str]:
@@ -262,7 +276,7 @@ class OutputStagnationStrategy(DetectionStrategy):
 
         stagnant_count = 0
         for prev_out in same_tool_outputs[:-1]:
-            sim = args_similarity(prev_out, record.output)
+            sim = self._similarity(prev_out, record.output)
             if sim >= self.similarity_threshold:
                 stagnant_count += 1
 
@@ -274,6 +288,12 @@ class OutputStagnationStrategy(DetectionStrategy):
             f"Output stagnation: '{record.tool}' returned similar output "
             f"{stagnant_count + 1} times (threshold: {self.similarity_threshold:.2f})"
         )
+
+    def _similarity(self, left: Any, right: Any) -> float:
+        if self.similarity_fn is not None:
+            score = float(self.similarity_fn(left, right))
+            return max(0.0, min(1.0, score))
+        return args_similarity(left, right)
 
     def reset(self) -> None:
         self._outputs.clear()
@@ -299,7 +319,7 @@ class CompositeStrategy(DetectionStrategy):
         default_factory=OutputStagnationStrategy
     )
 
-    def check(self, record: ActionRecord) -> tuple[float, str]:
+    def check(self, record: ActionRecord) -> tuple[float, str, str]:  # type: ignore[override]
         results = [
             ("exact_repeat", *self.exact.check(record)),
             ("fuzzy_repeat", *self.fuzzy.check(record)),
@@ -307,7 +327,6 @@ class CompositeStrategy(DetectionStrategy):
             ("output_stagnation", *self.stagnation.check(record)),
         ]
 
-        # Collect strategies that exceeded minimum threshold
         active = [
             (name, conf, reason)
             for name, conf, reason in results
@@ -317,40 +336,19 @@ class CompositeStrategy(DetectionStrategy):
         if not active:
             return 0.0, "", ""
 
-        if len(active) == 1:
-            name, conf, reason = active[0]
-            return conf, reason, name
-
-        # Multi-strategy consensus: blend confidences weighted by each
-        # strategy's reliability. ExactRepeat and CycleDetection are
-        # lower-noise; FuzzyRepeat and OutputStagnation are weighted down.
+        # Return the strongest signal. Averaging used to pull a clear hit
+        # below the engine threshold whenever a second, weaker strategy also
+        # fired, which dropped real loops.
         weights = {
             "exact_repeat": 1.0,
             "cycle_detection": 0.9,
             "fuzzy_repeat": 0.7,
             "output_stagnation": 0.5,
         }
-
-        total_weight = 0.0
-        weighted_conf = 0.0
-        for name, conf, _ in active:
-            w = weights.get(name, 0.5)
-            weighted_conf += conf * w
-            total_weight += w
-
-        # Single very high confidence → trust directly (avoids blurring
-        # a clear signal with noisy strategies)
-        max_conf_name, max_conf, max_reason = max(active, key=lambda x: x[1])
-        if max_conf >= 0.9:
-            return max_conf, max_reason, max_conf_name
-
-        # Blend: 70% weighted average + 30% max confidence
-        blended = 0.7 * (weighted_conf / total_weight) + 0.3 * max_conf
-
-        if blended >= 0.5:
-            return blended, max_reason, max_conf_name
-
-        return 0.0, "", ""
+        name, conf, reason = max(
+            active, key=lambda item: (item[1], weights.get(item[0], 0.0))
+        )
+        return conf, reason, name
 
     def reset(self) -> None:
         for s in (self.exact, self.fuzzy, self.cycle, self.stagnation):

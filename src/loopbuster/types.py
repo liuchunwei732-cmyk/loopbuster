@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from __future__ import annotations
-
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from loopbuster.explain import LoopExplanation, RootCauseAnalyzer
+    from loopbuster.explain import LoopExplanation
 
 
 class Action(Enum):
@@ -115,10 +113,15 @@ class AdaptiveActionConfig:
         "You appear to be stuck in a loop. Try a different approach."
     )
 
-    # Internal state (not config)
+    # Internal state (not config). maxlen is applied in __post_init__.
     _action_history: deque[str] = field(
-        default_factory=lambda: deque(maxlen=20), init=False, repr=False
+        default_factory=deque, init=False, repr=False
     )
+
+    def __post_init__(self) -> None:
+        if self.diversity_window < 1:
+            raise ValueError("diversity_window must be >= 1")
+        self._action_history = deque(maxlen=self.diversity_window)
 
     def record_action(self, tool: str, args: dict | str | None = None) -> None:
         """Record an action for diversity tracking.

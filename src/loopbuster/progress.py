@@ -29,9 +29,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any
 
-from loopbuster.types import ActionRecord
 
 
 # ---------------------------------------------------------------------------
@@ -111,7 +109,7 @@ class ProgressSignal:
             return
         self._outputs.append(output)
         if len(self._outputs) > self.window:
-            old = self._outputs.popleft()
+            self._outputs.popleft()
             # Rebuild union on overflow (simpler than tracking per-output sets)
             self._union = set()
             for o in self._outputs:
@@ -136,12 +134,16 @@ class ProgressSignal:
         # N-gram novelty against immediate predecessor
         ngram_novel = ngram_novelty(prev, latest, n=4)
 
-        # Novelty against the full window union
-        if self._union:
-            window_tokens = self._union - set(latest.split())
-            window_novelty = token_overlap(" ".join(window_tokens), latest)
+        # Novelty against every earlier output. Comparing with the tokens that
+        # are only outside `latest` treats a repeated sentence as brand new,
+        # because that leftover set is empty and token_overlap("", text) is 1.
+        previous: set[str] = set()
+        for older in list(self._outputs)[:-1]:
+            previous.update(older.split())
+        if previous:
+            window_novelty = token_overlap(" ".join(previous), latest)
         else:
-            window_novelty = 0.0
+            window_novelty = 1.0
 
         # Blended gain: immediate novelty weighted more heavily
         gain = 0.5 * token_novelty + 0.3 * ngram_novel + 0.2 * window_novelty

@@ -22,6 +22,7 @@ from loopbuster.guards import Guard
 from loopbuster.types import (
     Action,
     ActionConfig,
+    AdaptiveActionConfig,
     Decision,
     TripReason,
 )
@@ -54,8 +55,10 @@ class AsyncLoopBuster(LoopBuster):
         max_slow_actions: int = 3,
         # Standard LoopBuster params
         window_size: int = 10,
+        strategy_window: int | None = None,
         similarity_threshold: float = 0.85,
-        action_config: ActionConfig | None = None,
+        similarity_backend: Any = None,
+        action_config: ActionConfig | AdaptiveActionConfig | None = None,
         budget_usd: float | None = None,
         max_repeats: int | None = None,
         stasis_steps: int | None = None,
@@ -64,14 +67,24 @@ class AsyncLoopBuster(LoopBuster):
         repeat_window: int = 32,
         circuit_breaker: CircuitBreaker | None = None,
         guards: list[Guard] | None = None,
+        backend: Any = None,
+        session_id: str | None = None,
         on_trip: Callable[[TripReason], None] | None = None,
         on_warn: Callable[[Decision], None] | None = None,
         on_stop: Callable[[Decision], None] | None = None,
         auto_halt: bool = False,
     ):
+        if action_timeout is not None and (
+            isinstance(action_timeout, bool) or not isinstance(action_timeout, (int, float)) or action_timeout <= 0
+        ):
+            raise ValueError("action_timeout must be a positive number of seconds")
+        if isinstance(max_slow_actions, bool) or not isinstance(max_slow_actions, int) or max_slow_actions < 1:
+            raise ValueError("max_slow_actions must be an integer >= 1")
         super().__init__(
             window_size=window_size,
+            strategy_window=strategy_window,
             similarity_threshold=similarity_threshold,
+            similarity_backend=similarity_backend,
             action_config=action_config,
             budget_usd=budget_usd,
             max_repeats=max_repeats,
@@ -81,6 +94,8 @@ class AsyncLoopBuster(LoopBuster):
             repeat_window=repeat_window,
             circuit_breaker=circuit_breaker,
             guards=guards,
+            backend=backend,
+            session_id=session_id,
             on_trip=on_trip,
             on_warn=on_warn,
             on_stop=on_stop,

@@ -24,11 +24,11 @@ Usage:
 
 from __future__ import annotations
 
+import math
 from collections import Counter, deque
 from dataclasses import dataclass, field
-from typing import Any
 
-from loopbuster.progress import ProgressSignal, token_overlap
+from loopbuster.progress import ProgressSignal
 from loopbuster.types import ActionRecord
 
 
@@ -66,14 +66,18 @@ class RiskScorer:
     _progress: ProgressSignal = field(
         default_factory=lambda: ProgressSignal(window=5), init=False, repr=False
     )
-    _gain_history: deque[float] = field(
-        default_factory=lambda: deque(maxlen=10), init=False, repr=False
-    )
+    _gain_history: deque[float] = field(default_factory=deque, init=False, repr=False)
 
     # Weights for the three signal components
     entropy_weight: float = 0.30
     revisitation_weight: float = 0.35
     progress_weight: float = 0.35
+
+    def __post_init__(self) -> None:
+        if self.window < 2:
+            raise ValueError("window must be >= 2")
+        self._gain_history = deque(maxlen=self.window)
+        self._progress = ProgressSignal(window=self.window)
 
     def observe(self, record: ActionRecord) -> None:
         """Record an action and update risk indicators."""
@@ -98,6 +102,13 @@ class RiskScorer:
             self._progress.record(record.output)
             pr = self._progress.score()
             self._gain_history.append(pr.gain)
+
+    def note_output(self, output: str) -> None:
+        """Record output for an action that was already observed without one."""
+        if not output:
+            return
+        self._progress.record(output)
+        self._gain_history.append(self._progress.score().gain)
 
     def score(self) -> RiskReport:
         """Compute a composite risk score from current indicators."""
@@ -160,18 +171,17 @@ class RiskScorer:
         if n < 2:
             return 0.0
         counter = Counter(self._tools)
-        # Shannon entropy
+        # A single tool filling the window is a collapsed distribution.
+        # log2(1) == 0, so this case cannot be normalized by support size.
+        if len(counter) <= 1:
+            return 1.0
         entropy = 0.0
-        for tool in counter:
-            p = counter[tool] / n
+        for count in counter.values():
+            p = count / n
             if p > 0:
-                entropy -= p * __import__("math").log2(p)
-        # Normalize: max entropy for n items is log2(n)
-        max_entropy = __import__("math").log2(min(n, len(counter)))
-        if max_entropy == 0:
-            return 0.0
+                entropy -= p * math.log2(p)
+        max_entropy = math.log2(n)
         normalized = entropy / max_entropy
-        # Invert: low entropy → high risk
         risk = 1.0 - normalized
         return max(0.0, min(1.0, risk))
 
